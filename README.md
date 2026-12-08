@@ -18,6 +18,23 @@ python3 -m unittest
 
 正常样例首条结果为 `TG-COVER`。异常样例结果为空或需澄清。
 
+## 下一版可信度校准
+
+在线发布的种子策略为 `calibration: "credibility"`：盲测复核单（`kind: "review"`，
+结果字段 `passed`）作为充分样本（默认 ≥30 份）的校准锚点，报告到达率与复核比例一致
+（偏差为 0，远小于 2%）；样本稀少的路线用 Beta 收缩 + Jeffreys 底，永不报成精确全通/全断；
+排序按 Wilson/Beta 保守下界扣除时间代价，让证据更充分、更可信的路线靠前。
+旧策略（不带 `calibration` 字段）保持原平滑公式不变。字段、数学规则与数据契约见
+[校准设计](docs/calibration.md)，发布原子性见 [变更发布](docs/releases.md)。
+
+规模验收（20 万回执、400 路线，p95 ≤ 200ms、峰值内存 ≤ 384MB）：
+
+```sh
+python3 -m bench.scale_check --db /tmp/catalog-scale/catalog.sqlite3 --rebuild
+python3 -m bench.http_bench --db /tmp/catalog-scale/catalog.sqlite3 --threads 16
+python3 -m bench.concurrency_stress --db /tmp/catalog-scale/catalog.sqlite3
+```
+
 ## 业务流程
 
 - 按入口出口和导引需求查找路线

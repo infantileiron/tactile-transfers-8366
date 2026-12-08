@@ -1,30 +1,50 @@
 from app import deltas, feedback, inventory, journal, observability, policies, release_checks, releases
 from app.access import Actor
 from app.db import Store
-from app.domain.contracts import COMMANDS, DEMOS, OTHER_POLICY, POLICY, PROFILE, RECORDS
+from app.domain.contracts import (COMMANDS, DEMOS, CALIBRATED_POLICY, CALIBRATION_RECORDS,
+                                  OTHER_POLICY, POLICY, PROFILE, RECORDS)
 from app.errors import BusinessError
 from app.jsoncodec import integer, object_value
 import platform
+import logging
 from app.mutations import operate
+from app.rankings import RankingRegistry
 from app.search import live_search
+
+LOG = logging.getLogger("catalog.service")
 
 
 class CatalogService:
     def __init__(self, database):
         self.store = Store(database)
         self.store.initialize()
+        # Immutable per-generation ranking views with an atomic current pointer.
+        self.rankings = RankingRegistry()
 
     def seed(self):
         with self.store.transaction(write=True) as db:
             current = releases.active(db)
             if current is not None:
-                return {"created": False, **current}
-            inventory.ingest(db, [{"id": row["id"], "sequence": 1, "record": row} for row in RECORDS])
-            revision = policies.stage(db, POLICY, "seed")["revision"]
-            alternate = policies.stage(db, OTHER_POLICY, "seed")["revision"]
-            release = releases.publish(db, revision, 0, "seed", "seed")
-            journal.append(db, "seed", "seed", release["generation"], {"alternate_revision": alternate})
-            return {"created": True, **release}
+                result = {"created": False, **current}
+            else:
+                inventory.ingest(db, [{"id": row["id"], "sequence": 1, "record": row}
+                                      for row in [*RECORDS, *CALIBRATION_RECORDS]])
+                calibration_revision = policies.stage(db, CALIBRATED_POLICY, "seed")["revision"]
+                legacy_revision = policies.stage(db, POLICY, "seed")["revision"]
+                alternate = policies.stage(db, OTHER_POLICY, "seed")["revision"]
+                release = releases.publish(db, calibration_revision, 0, "seed", "seed")
+                journal.append(db, "seed", "seed", release["generation"],
+                               {"alternate_revision": alternate,
+                                "legacy_revision": legacy_revision,
+                                "calibration_revision": calibration_revision})
+                result = {"created": True, **release}
+        # Commit is durable before the derived ranking is swapped in; a failure
+        # while building the new view leaves the previous complete view current.
+        try:
+            self.rankings.activate(self.store)
+        except Exception:
+            LOG.exception("Failed to activate seeded ranking view")
+        return result
 
     def profile(self):
         return {**PROFILE, "operations": COMMANDS, "sample_queries": [item[0] for item in DEMOS]}
@@ -33,7 +53,9 @@ class CatalogService:
         mode = self.store.check()
         with self.store.transaction() as db:
             release = releases.active(db)
-        return {"status": "ok", "python": platform.python_version(), "journal_mode": mode, "generation": release["generation"] if release else 0}
+        return {"status": "ok", "python": platform.python_version(), "journal_mode": mode,
+                "generation": release["generation"] if release else 0,
+                "ranking_generation": self.rankings.current_generation or 0}
 
     def info(self, actor):
         actor.require("preview")
@@ -46,7 +68,7 @@ class CatalogService:
         if type(observe) is not bool:
             raise BusinessError("observe must be boolean")
         with self.store.transaction(write=observe) as db:
-            result = live_search(db, query, actor)
+            result = live_search(db, query, actor, self.rankings)
             if observe:
                 result["impression_id"] = feedback.expose(db, actor.name, result["generation"], result)
             return result
@@ -103,7 +125,16 @@ class CatalogService:
                 journal.append(db, actor.name, action, current["generation"] if current else None,
                                {"result": {name: item for name, item in output.items() if name != "response"}})
                 return output
-            return journal.once(db, actor.name, key, action, body, apply)
+            result = journal.once(db, actor.name, key, action, body, apply)
+        # The mutation transaction is committed.  Build the complete new ranking
+        # off the committed snapshot and swap the immutable pointer atomically.
+        # If the transaction failed above we never reach this point, so the
+        # previous complete ranking remains the active one.
+        try:
+            self.rankings.activate(self.store)
+        except Exception:
+            LOG.exception("Ranking activation failed after %s", action)
+        return result
 
     def demo(self):
         self.seed()

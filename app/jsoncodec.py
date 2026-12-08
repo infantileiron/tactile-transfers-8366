@@ -4,7 +4,10 @@ import json
 from app.errors import BusinessError
 
 MAX_BODY = 1_048_576
-MAX_RECORDS = 2000
+# Direct ingest calls (service/benchmark loaders) may carry the full month's
+# receipts; the HTTP boundary still enforces MAX_BODY per request and the
+# per-record 32 KiB limit in inventory.Change.parse.
+MAX_RECORDS = 1_000_000
 
 
 def dump(value):

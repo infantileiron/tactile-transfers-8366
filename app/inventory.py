@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hashlib
 import re
 
 from app.errors import BusinessError
@@ -70,4 +71,14 @@ def change_number(db):
 
 
 def snapshot_digest(records):
-    return digest([[key, sequence, body] for key, sequence, body in records])
+    # Stream the exact canonical JSON framing that ``digest([[k, s, b], ...])``
+    # would produce, so a 200k-record snapshot never materialises one giant string
+    # plus its UTF-8 copy.  The resulting SHA-256 is identical.
+    hasher = hashlib.sha256()
+    hasher.update(b"[")
+    for index, (key, sequence, body) in enumerate(records):
+        if index:
+            hasher.update(b",")
+        hasher.update(dump([key, sequence, body]).encode("utf-8"))
+    hasher.update(b"]")
+    return hasher.hexdigest()

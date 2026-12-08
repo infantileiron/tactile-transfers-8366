@@ -43,11 +43,15 @@ def checked_snapshot(db, release):
     return rows
 
 
-def publish(db, revision, expected, actor, reason="publish", target=None):
+def publish(db, revision, expected, actor, reason="publish", target=None, records=None):
     previous = require_generation(db, expected)
     get(db, revision)
     if target is None:
-        records = rows_at_head(db)
+        # Callers inside the same write transaction may supply the head snapshot
+        # they already validated; re-reading would retain a second 200k-record
+        # parsed list and push peak memory past the budget.
+        if records is None:
+            records = rows_at_head(db)
     else:
         template = checked_snapshot(db, get_release(db, target))
         current_by_id = {key: (seq, body) for key, seq, body in rows_at_head(db)}
@@ -64,8 +68,14 @@ def publish(db, revision, expected, actor, reason="publish", target=None):
         "INSERT INTO releases(revision,parent,high_water,checksum,reason,actor) VALUES (?,?,?,?,?,?)",
         (revision, previous["generation"] if previous else None, high_water, signature, reason, actor)
     ).lastrowid
-    db.executemany("INSERT INTO release_documents VALUES (?,?,?,?)",
-                   [(generation, key, sequence, dump(body)) for key, sequence, body in records])
+    # Chunk the serialized parameter rows so a 200k-record release does not
+    # retain a second full list of JSON strings alongside the snapshot bodies.
+    for start in range(0, len(records), 2000):
+        chunk = [
+            (generation, key, sequence, dump(body))
+            for key, sequence, body in records[start:start + 2000]
+        ]
+        db.executemany("INSERT INTO release_documents VALUES (?,?,?,?)", chunk)
     build(db, generation, previous["generation"] if previous else None, records)
     db.execute("INSERT INTO live VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation",
                (generation,))

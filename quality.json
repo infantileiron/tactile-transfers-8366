@@ -101,7 +101,9 @@
       "paths": [
         "app/service.py",
         "app/search.py",
+        "app/rankings.py",
         "app/domain/calibration.py",
+        "app/domain/ranking.py",
         "app/domain/contracts.py",
         "app/domain/engine.py",
         "app/domain/workflow.py"
@@ -113,7 +115,14 @@
         "tests/test_domain.py::GuideTests.test_future_receipt_does_not_count",
         "tests/test_domain.py::GuideTests.test_damaged_route_degrades",
         "tests/test_domain.py::GuideTests.test_duplicate_receipt_is_not_a_second_vote",
-        "tests/test_domain.py::GuideTests.test_closure_overrides_positive_calibration"
+        "tests/test_domain.py::GuideTests.test_closure_overrides_positive_calibration",
+        "tests/test_calibration_v2.py::CalibrationMathTests.test_mature_review_routes_match_review_ratio_within_two_percent",
+        "tests/test_calibration_v2.py::CalibrationMathTests.test_sparse_routes_are_never_all_pass_or_all_fail",
+        "tests/test_calibration_v2.py::CalibrationMathTests.test_credibility_ranking_prefers_well_measured_route",
+        "tests/test_calibration_v2.py::CalibrationMathTests.test_legacy_policy_output_matches_compact_view",
+        "tests/test_calibration_v2.py::CalibrationServiceTests.test_failed_publish_restores_previous_complete_ranking",
+        "tests/test_calibration_v2.py::CalibrationServiceTests.test_concurrent_reads_always_match_the_reported_generation",
+        "tests/test_calibration_v2.py::CalibrationServiceTests.test_http_concurrent_search_during_publish_is_version_consistent"
       ]
     }
   ],

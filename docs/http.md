@@ -22,3 +22,10 @@
 
 变更请求需指定 Idempotency-Key。同账号使用相同键重放内容会读回原结果。换内容须换键。
 输入错误、未授权、版本冲突分别返回 400、401/403、409。错误响应带 error 和 message。
+
+`POST /v1/search` 的 `items[]` 在旧字段（`id/title/minutes/guided_by/evidence/estimated_arrival/basis/score`）
+之外，新版可信度校准还返回 `review_samples/review_passes/review_rate/receipt_samples/receipt_rate/
+credible_arrival/credibility`，并在顶层返回 `calibration`（模式、复核阈值、基线、成熟路线数）。
+当在线策略为 `calibration: "credibility"` 且路线复核样本达到 `review_min_samples` 时，
+`estimated_arrival` 直接取盲测复核比例；排序按 `score = credible_arrival - minute_cost * minutes`
+（保守下界优先）。详见 [校准设计](calibration.md)。

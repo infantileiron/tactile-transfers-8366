@@ -1,7 +1,9 @@
-from .calibration import parameters, recent_evidence, route_request
+from .calibration import parameters, recent_evidence, route_request, detect_mode, CREDIBILITY_MODE
+from .ranking import build_view
 
 
-def evaluate(query, records, policy, context):
+def _evaluate_legacy(query, records, policy, context):
+    """Original fixed-prior smoothing estimator (kept byte-for-byte behavior)."""
     start, end, minute, requirements = route_request(query)
     prior_tries, prior_rate, cost, lookback = parameters(policy)
     trials, arrivals = recent_evidence(records, minute, lookback)
@@ -27,3 +29,10 @@ def evaluate(query, records, policy, context):
                       "score": round(arrived - cost * travel, 6)})
     items.sort(key=lambda item: (-item["score"], item["minutes"], item["id"]))
     return {"items": items, "degraded_routes": degraded, "receipt_window_minutes": lookback}
+
+
+def evaluate(query, records, policy, context):
+    if detect_mode(policy) == CREDIBILITY_MODE:
+        # Compact immutable view: single compaction pass, bisect window counts.
+        return build_view(records).evaluate(query, policy, context)
+    return _evaluate_legacy(query, records, policy, context)

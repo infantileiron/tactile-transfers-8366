@@ -11,12 +11,15 @@ CHECKSUM = re.compile(r"[0-9a-f]{64}")
 
 
 def _snapshot(db):
-    snapshot = inventory.rows_at_head(db)
-    return [row[2] for row in snapshot], inventory.change_number(db), inventory.snapshot_digest(snapshot)
+    head = inventory.rows_at_head(db)
+    # ``rows`` is the body list consumed by query validation; ``head`` is the
+    # (id, sequence, body) triple list reused atomically by the publish step.
+    rows = [row[2] for row in head]
+    return rows, inventory.change_number(db), inventory.snapshot_digest(head), head
 
 
 def _draft(actor, generation, revision, policy, snapshot, examples):
-    rows, high_water, checksum = snapshot
+    rows, high_water, checksum = snapshot[:3]
     report = validate_examples(rows, policy, actor, examples,
                                {"revision": revision, "generation": generation})
     signature = digest({"policy": policy, "revision": revision, "generation": generation,
@@ -53,7 +56,7 @@ def publish(db, actor, body):
     if type(require_match) is not bool:
         raise BusinessError("require_match must be boolean")
     snapshot = _snapshot(db)
-    _, high_water, checksum = snapshot
+    _, high_water, checksum, head = snapshot
     _expect(body, "expected_high_water", high_water)
     _expect(body, "expected_checksum", checksum)
     policy = policies.get(db, revision)
@@ -68,4 +71,6 @@ def publish(db, actor, body):
         raise Conflict("Draft failed requested release checks", details={
             "matched": report["matched"], "total": report["total"], "failures": failures,
         })
-    return releases.publish(db, revision, body["expected_generation"], actor.name)
+    # Reuse the head snapshot taken (and CAS-checked) in this same transaction.
+    return releases.publish(db, revision, body["expected_generation"], actor.name,
+                            records=head)
