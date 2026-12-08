@@ -1,0 +1,8 @@
+{
+  "from": "河门",
+  "to": "展厅",
+  "required": [
+    "audio"
+  ],
+  "minute": 495
+}

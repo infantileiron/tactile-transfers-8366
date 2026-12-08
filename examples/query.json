@@ -1,0 +1,8 @@
+{
+  "from": "河门",
+  "to": "展厅",
+  "required": [
+    "tactile"
+  ],
+  "minute": 495
+}

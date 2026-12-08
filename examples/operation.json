@@ -1,0 +1,8 @@
+{
+  "command": "close-route",
+  "expected_generation": 1,
+  "payload": {
+    "route": "TG-COVER",
+    "reason": "廊桥标线更换"
+  }
+}
